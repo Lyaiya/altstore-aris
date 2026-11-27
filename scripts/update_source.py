@@ -1,22 +1,21 @@
 #!/usr/bin/env python3
 """Build the AltStore source from metadata and upstream release IPAs."""
 
-from __future__ import annotations
-
 import argparse
 import json
 import os
-import plistlib
 import shutil
 import struct
 import subprocess
 import tempfile
 import tomllib
-import urllib.request
-import zipfile
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
+
+lazy import plistlib
+lazy import urllib.request
+lazy import zipfile
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -36,6 +35,7 @@ SOURCES = {
 APPS_ROOT = ROOT / "data" / "apps"
 APP_METADATA_FILENAME = "app.json"
 APP_VERSIONS_FILENAME = "versions.json"
+MAX_VERSIONS = 5
 UPSTREAM_CONFIG_FILENAME = "upstream.toml"
 
 IGNORED_ENTITLEMENTS = {
@@ -418,6 +418,7 @@ def write_app_data(config: dict[str, Any], app: dict[str, Any]) -> None:
             f"Expected versions for app with bundle ID "
             f"{config['bundle_identifier']} to be an array"
         )
+    del versions[MAX_VERSIONS:]
     app_metadata = {
         key: value for key, value in app.items() if key != "versions"
     }
@@ -605,7 +606,8 @@ def main() -> None:
                 source_config["output_path"].relative_to(ROOT).as_posix()
                 for source_config in SOURCES.values()
             )
-            commit("chore: update AltStore source", *dist_paths)
+            version_paths = [config["versions_path"] for config in UPSTREAM_APPS]
+            commit("chore: update AltStore source", *dist_paths, *version_paths)
     else:
         with tempfile.TemporaryDirectory(prefix="altstore-source-") as temp_name:
             temp_root = Path(temp_name)

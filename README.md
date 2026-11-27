@@ -31,9 +31,9 @@ https://raw.githubusercontent.com/Lyaiya/altstore-aris/main/dist/source-nsfw.jso
 
 GitHub Actions 会每天检查上游 Release，并在有新版本时更新 `data/apps/` 中的数据，重新生成 `dist/` 中的源文件并提交到仓库。
 
-每个应用保存在 `data/apps/<slug>/` 目录中：`app.json` 存放 AltStore 元数据，`versions.json` 存放版本历史，`upstream.toml` 存放上游 Release 的更新规则。源级元数据保存在 `data/sources/` 中。
+每个应用保存在 `data/apps/<slug>/` 目录中：`app.json` 存放 AltStore 元数据，`versions.json` 只保留最近 5 个版本，`upstream.toml` 存放上游 Release 的更新规则。源级元数据保存在 `data/sources/` 中。
 
-修改 `data/sources/` 或 `data/apps/` 中的文件后，可在本地生成两个源文件：
+修改 `data/sources/` 或 `data/apps/` 中的文件后，可使用 Python 3.15 或更高版本在本地生成两个源文件：
 
 ```bash
 python scripts/update_source.py --build-only
