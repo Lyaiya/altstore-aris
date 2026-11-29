@@ -239,6 +239,16 @@
       "versions": [
         {
           "version": "2.0",
+          "buildVersion": "9110500",
+          "marketingVersion": "1.5.0",
+          "date": "2026-11-28",
+          "localizedDescription": "同步上游 v1.5.0 版本。",
+          "downloadURL": "https://github.com/youshen2/MeloX/releases/download/v1.5.0/MeloX-iOS-unsigned.ipa",
+          "size": 31272636,
+          "minOSVersion": "26.0"
+        },
+        {
+          "version": "2.0",
           "buildVersion": "9110401",
           "marketingVersion": "1.4.1",
           "date": "2026-10-30",
