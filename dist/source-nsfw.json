@@ -51,11 +51,21 @@
         "entitlements": [],
         "privacy": {
           "NSFaceIDUsageDescription": "Face ID is used to unlock Love Iwara when app lock is enabled.",
-          "NSLocalNetworkUsageDescription": "App需要访问本地网络",
+          "NSLocalNetworkUsageDescription": "App需要访问本地网络，用于投屏到电视和连接局域网 NAS",
           "NSLocationWhenInUseUsageDescription": "App需要访问位置来获取WiFi信息"
         }
       },
       "versions": [
+        {
+          "version": "0.9.0",
+          "buildVersion": "6",
+          "marketingVersion": "0.9.0",
+          "date": "2026-12-10",
+          "localizedDescription": "同步上游 0.9.0 版本。",
+          "downloadURL": "https://github.com/FoxSensei001/LoveIwara/releases/download/0.9.0/i_iwara-0.9.0-ios.ipa",
+          "size": 47998828,
+          "minOSVersion": "15.0"
+        },
         {
           "version": "0.6.1",
           "buildVersion": "4",

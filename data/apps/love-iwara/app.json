@@ -43,7 +43,7 @@
     "entitlements": [],
     "privacy": {
       "NSFaceIDUsageDescription": "Face ID is used to unlock Love Iwara when app lock is enabled.",
-      "NSLocalNetworkUsageDescription": "App需要访问本地网络",
+      "NSLocalNetworkUsageDescription": "App需要访问本地网络，用于投屏到电视和连接局域网 NAS",
       "NSLocationWhenInUseUsageDescription": "App需要访问位置来获取WiFi信息"
     }
   }
