@@ -1,5 +1,15 @@
 [
   {
+    "version": "2.8.9",
+    "buildVersion": "289",
+    "marketingVersion": "2.8.9",
+    "date": "2026-12-29",
+    "localizedDescription": "同步上游 v2.8.9 版本。",
+    "downloadURL": "https://github.com/venera-app/venera-prime/releases/download/v2.8.9/venera-prime-ios-2.8.9%2B289.ipa",
+    "size": 20162894,
+    "minOSVersion": "15.0"
+  },
+  {
     "version": "2.8.7",
     "buildVersion": "287",
     "marketingVersion": "2.8.7",
@@ -37,16 +47,6 @@
     "localizedDescription": "同步上游 v2.8.4 版本。",
     "downloadURL": "https://github.com/venera-app/venera-prime/releases/download/v2.8.4/venera-prime-ios-2.8.4%2B284.ipa",
     "size": 16744578,
-    "minOSVersion": "14.0"
-  },
-  {
-    "version": "2.8.2",
-    "buildVersion": "282",
-    "marketingVersion": "2.8.2",
-    "date": "2026-11-28",
-    "localizedDescription": "同步上游 v2.8.2 版本。",
-    "downloadURL": "https://github.com/venera-app/venera-prime/releases/download/v2.8.2/venera-prime-ios-2.8.2%2B282.ipa",
-    "size": 16738680,
     "minOSVersion": "14.0"
   }
 ]
