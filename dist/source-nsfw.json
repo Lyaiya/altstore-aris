@@ -18,33 +18,33 @@
       "screenshots": [
         {
           "imageURL": "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/master/docs/imgs/home_screen.png",
-          "width": 1400,
-          "height": 804
+          "width": 2100,
+          "height": 1290
         },
         {
-          "imageURL": "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/master/docs/imgs/video_detail.png",
-          "width": 1400,
-          "height": 858
+          "imageURL": "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/master/docs/imgs/video_preview.png",
+          "width": 2100,
+          "height": 1290
         },
         {
           "imageURL": "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/master/docs/imgs/gallery.png",
-          "width": 1400,
-          "height": 804
+          "width": 2100,
+          "height": 1290
         },
         {
           "imageURL": "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/master/docs/imgs/forum_page.png",
-          "width": 1400,
-          "height": 804
+          "width": 2100,
+          "height": 1290
         },
         {
           "imageURL": "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/master/docs/imgs/local_page.png",
-          "width": 1400,
-          "height": 804
+          "width": 2100,
+          "height": 1290
         },
         {
           "imageURL": "https://raw.githubusercontent.com/FoxSensei001/LoveIwara/master/docs/imgs/settings_page.png",
-          "width": 1400,
-          "height": 1189
+          "width": 2100,
+          "height": 1290
         }
       ],
       "appPermissions": {
