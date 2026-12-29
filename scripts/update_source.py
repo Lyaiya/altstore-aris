@@ -2,16 +2,20 @@
 """Build the AltStore source from metadata and upstream release IPAs."""
 
 import argparse
+import hashlib
 import json
 import os
 import shutil
 import struct
 import subprocess
+import sys
 import tempfile
 import tomllib
+from datetime import datetime
 from fnmatch import fnmatchcase
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 lazy import plistlib
 lazy import urllib.request
@@ -35,6 +39,7 @@ SOURCES = {
 APPS_ROOT = ROOT / "data" / "apps"
 APP_METADATA_FILENAME = "app.json"
 APP_VERSIONS_FILENAME = "versions.json"
+ASSET_CACHE_FILENAME = "asset-cache.json"
 MAX_VERSIONS = 5
 UPSTREAM_CONFIG_FILENAME = "upstream.toml"
 
@@ -353,6 +358,29 @@ def find_release_asset(
     return matching_assets[0]
 
 
+def validate_version(version: Any, context: str) -> None:
+    if not isinstance(version, dict):
+        raise ValueError(f"{context}: expected a version object")
+    for field in ("version", "date", "downloadURL"):
+        value = version.get(field)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{context}.{field}: expected a non-empty string")
+    try:
+        datetime.fromisoformat(version["date"])
+    except ValueError as exc:
+        raise ValueError(f"{context}.date: expected an ISO 8601 date") from exc
+    url = version["downloadURL"]
+    try:
+        parts = urlsplit(url)
+        valid_url = parts.scheme in ("http", "https") and bool(parts.hostname)
+    except ValueError:
+        valid_url = False
+    if not valid_url or any(char.isspace() for char in url):
+        raise ValueError(f"{context}.downloadURL: expected an absolute HTTP(S) URL")
+    if type(version.get("size")) is not int or version["size"] <= 0:
+        raise ValueError(f"{context}.size: expected a positive integer")
+
+
 def read_source(source_name: str = "main") -> dict[str, Any]:
     if source_name not in SOURCES:
         raise RuntimeError(f"Unknown source {source_name}")
@@ -370,8 +398,10 @@ def read_source(source_name: str = "main") -> dict[str, Any]:
         versions_path = ROOT / config["versions_path"]
         with versions_path.open(encoding="utf-8") as versions_file:
             versions = json.load(versions_file)
-        if not isinstance(versions, list):
-            raise RuntimeError(f"{versions_path}: expected a JSON array")
+        if not isinstance(versions, list) or not versions:
+            raise ValueError(f"{versions_path}: expected a non-empty version array")
+        for index, version in enumerate(versions):
+            validate_version(version, f"{versions_path}[{index}]")
         if app.get("bundleIdentifier") != config["bundle_identifier"]:
             raise RuntimeError(
                 f"{app_path}: expected bundle ID {config['bundle_identifier']}, "
@@ -444,7 +474,7 @@ def write_sources(sources: dict[str, dict[str, Any]]) -> None:
 
 def git(*args: str) -> str:
     result = subprocess.run(
-        ["git", *args], check=True, capture_output=True, text=True
+        ["git", *args], cwd=ROOT, check=True, capture_output=True, text=True
     )
     return result.stdout
 
@@ -453,51 +483,97 @@ def commit(message: str, *paths: str) -> None:
     git("add", "--", *paths)
     if not git("diff", "--cached", "--name-only", "--", *paths).strip():
         return
-    git("commit", "-m", message)
+    git("commit", "--only", "-m", message, "--", *paths)
     print(f"committed: {message}")
 
 
-def update_app(source: dict[str, Any], config: dict[str, Any], temp_dir: Path) -> None:
+def asset_cache_record(asset: dict[str, Any], app: dict[str, Any]) -> dict[str, Any]:
+    # Bind the receipt to the IPA-derived fields we will reuse on a cache hit.
+    latest = app["versions"][0]
+    metadata = {
+        "bundleIdentifier": app["bundleIdentifier"],
+        "appPermissions": app["appPermissions"],
+        "version": latest["version"],
+        "buildVersion": latest.get("buildVersion"),
+        "minOSVersion": latest.get("minOSVersion"),
+        "size": latest["size"],
+    }
+    encoded = json.dumps(metadata, sort_keys=True).encode()
+    return {
+        "parserVersion": 1,
+        "assetID": asset["id"],
+        "digest": asset["digest"],
+        "metadataSHA256": hashlib.sha256(encoded).hexdigest(),
+    }
+
+
+def inspect_asset(
+    asset: dict[str, Any], bundle_id: str, temp_dir: Path
+) -> tuple[str, str, str, dict[str, Any]]:
+    ipa_name = required_string(asset, "name")
+    if Path(ipa_name).name != ipa_name:
+        raise RuntimeError(f"unsafe asset name {ipa_name}")
+    ipa_path = temp_dir / ipa_name
+    download(required_string(asset, "browser_download_url"), ipa_path)
+    actual_size = ipa_path.stat().st_size
+    if actual_size != asset["size"]:
+        raise RuntimeError(f"downloaded {actual_size} bytes, expected {asset['size']}")
+    digest = asset.get("digest")
+    if isinstance(digest, str) and digest.startswith("sha256:"):
+        with ipa_path.open("rb") as ipa:
+            checksum = hashlib.file_digest(ipa, "sha256").hexdigest()
+        if f"sha256:{checksum}" != digest:
+            raise RuntimeError("downloaded IPA does not match GitHub asset digest")
+
+    info, privacy, entitlements = app_info_from_ipa(ipa_path)
+    actual_id = required_string(info, "CFBundleIdentifier")
+    if actual_id != bundle_id:
+        raise RuntimeError(f"expected bundle ID {bundle_id}, found {actual_id}")
+    return (
+        required_string(info, "CFBundleShortVersionString"),
+        required_string(info, "CFBundleVersion"),
+        required_string(info, "MinimumOSVersion"),
+        {"entitlements": entitlements, "privacy": privacy},
+    )
+
+
+def update_app(
+    app: dict[str, Any], config: dict[str, Any], temp_dir: Path
+) -> dict[str, Any] | None:
     release = read_json(
         f"https://api.github.com/repos/{config['repo']}/releases/latest"
     )
     asset = find_release_asset(release, config)
-    ipa_name = required_string(asset, "name")
-    if Path(ipa_name).name != ipa_name:
-        raise RuntimeError(f"{config['repo']}: unsafe asset name {ipa_name}")
-    ipa_path = temp_dir / ipa_name
     download_url = required_string(asset, "browser_download_url")
-    download(download_url, ipa_path)
-    actual_size = ipa_path.stat().st_size
     expected_size = asset.get("size")
-    if not isinstance(expected_size, int) or expected_size != actual_size:
-        raise RuntimeError(
-            f"{config['repo']}: downloaded size {actual_size} does not match "
-            f"GitHub asset size {expected_size}"
+    cache_path = (ROOT / config["app_path"]).with_name(ASSET_CACHE_FILENAME)
+    digest = asset.get("digest")
+    cacheable = (
+        isinstance(digest, str)
+        and digest.startswith("sha256:")
+        and type(asset.get("id")) is int
+    )
+    previous = app["versions"][0]
+    cached = None
+    if cacheable and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+        except ValueError:
+            pass
+    if (
+        cacheable
+        and previous["size"] == expected_size
+        and cached == asset_cache_record(asset, app)
+    ):
+        version_number = previous["version"]
+        build_number = previous["buildVersion"]
+        minimum_os = previous["minOSVersion"]
+        permissions = app["appPermissions"]
+    else:
+        version_number, build_number, minimum_os, extracted = inspect_asset(
+            asset, config["bundle_identifier"], temp_dir
         )
-    info, privacy, entitlements = app_info_from_ipa(ipa_path)
-
-    bundle_identifier = required_string(info, "CFBundleIdentifier")
-    if bundle_identifier != config["bundle_identifier"]:
-        raise RuntimeError(
-            f"{config['repo']}: expected bundle ID {config['bundle_identifier']}, "
-            f"found {bundle_identifier}"
-        )
-
-    apps = [
-        app
-        for app in source["apps"]
-        if app.get("bundleIdentifier") == bundle_identifier
-    ]
-    if len(apps) != 1:
-        raise RuntimeError(
-            f"source must contain exactly one app with bundle ID {bundle_identifier}"
-        )
-    app = apps[0]
-
-    version_number = required_string(info, "CFBundleShortVersionString")
-    build_number = required_string(info, "CFBundleVersion")
-    minimum_os = required_string(info, "MinimumOSVersion")
+        permissions = {**app["appPermissions"], **extracted}
     release_date = required_string(release, "published_at")[:10]
     tag_name = required_string(release, "tag_name")
 
@@ -523,10 +599,11 @@ def update_app(source: dict[str, Any], config: dict[str, Any], temp_dir: Path) -
         "date": release_date,
         "localizedDescription": description,
         "downloadURL": download_url,
-        "size": actual_size,
+        "size": expected_size,
         "minOSVersion": minimum_os,
     }
-    versions_before = list(app["versions"])
+    validate_version(latest_version, f"{config['versions_path']}[0]")
+    versions_before = app["versions"]
     older_versions = [
         version
         for version in app["versions"]
@@ -535,13 +612,17 @@ def update_app(source: dict[str, Any], config: dict[str, Any], temp_dir: Path) -
             and version.get("buildVersion") == build_number
         )
     ]
-    app["versions"] = [latest_version, *older_versions]
-    app["appPermissions"]["entitlements"] = entitlements
-    app["appPermissions"]["privacy"] = privacy
+    versions = [latest_version, *older_versions][:MAX_VERSIONS]
+    updated_app = {**app, "versions": versions, "appPermissions": permissions}
+    if cacheable:
+        record = asset_cache_record(asset, updated_app)
+        if record != cached:
+            write_json(cache_path, record)
+    app.update(updated_app)
 
     print(
         f"{config['repo']}: {tag_name} -> "
-        f"{version_number} ({build_number}), {actual_size} bytes"
+        f"{version_number} ({build_number}), {expected_size} bytes"
     )
 
     if app["versions"] == versions_before:
@@ -571,9 +652,12 @@ def commit_app(
         )
     else:
         message = f"chore({slug}): 更新应用元数据"
-    app_dir = Path(config["app_path"]).parent.as_posix()
     dist = SOURCES[config["source"]]["output_path"].relative_to(ROOT).as_posix()
-    commit(message, app_dir, dist)
+    paths = [config["app_path"], config["versions_path"], dist]
+    cache = Path(config["app_path"]).with_name(ASSET_CACHE_FILENAME)
+    if (ROOT / cache).is_file():
+        paths.append(cache.as_posix())
+    commit(message, *paths)
 
 
 def main() -> None:
@@ -599,6 +683,7 @@ def main() -> None:
     sources = read_sources()
 
     updated = []
+    failures = {}
     if args.build_only:
         write_sources(sources)
         if args.commit:
@@ -614,7 +699,12 @@ def main() -> None:
             for index, config in enumerate(UPSTREAM_APPS):
                 app_temp = temp_root / str(index)
                 app_temp.mkdir()
-                report = update_app(sources[config["source"]], config, app_temp)
+                app = find_app(sources[config["source"]], config)
+                try:
+                    report = update_app(app, config, app_temp)
+                except Exception as exc:
+                    failures[config["repo"]] = f"{type(exc).__name__}: {exc}"
+                    continue
                 if report is not None:
                     updated.append(report)
                 if args.commit:
@@ -623,7 +713,11 @@ def main() -> None:
             write_sources(sources)
 
     if args.report is not None:
-        write_json(args.report, {"updated": updated})
+        write_json(args.report, {"updated": updated, "failed": failures})
+    if failures:
+        for repo, reason in failures.items():
+            print(f"{repo}: {reason}", file=sys.stderr)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
